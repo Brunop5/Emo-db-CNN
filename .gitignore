@@ -1,2 +1,5 @@
 EMO-DB/
 EMO-DB-data-new/
+data-speakers/
+*.keras
+*.png

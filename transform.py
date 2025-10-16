@@ -1,3 +1,4 @@
+from math import log
 from scipy.io import wavfile
 import librosa
 import numpy as np
@@ -30,6 +31,8 @@ speaker_gnd_age = {
     "15" : {"age": 25, "gnd":"m"},
     "16" : {"age": 31, "gnd":"f"}
 }
+
+
 
 
 def get_audio(wav_path):
@@ -91,16 +94,48 @@ def create_npz(filename, out_dir):
     out_data["emo"] = emotion
     out_data["text_code"] = text
 
-    out_path = f"{out_dir}/{emotion}/{filename}.npz"
+    out_path = f"{out_dir}/{emotion}/{spk}/{filename}.npz"
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     np.savez(out_path, **out_data)
     print(f"{filename} done")
 
+def fetch_spk_counts(in_dir):
+    files = os.listdir(in_dir)
+    spk_counts = {}
+
+    for speaker, _ in speaker_gnd_age.items():
+        spk_counts[speaker] = 0
+
+    for filename in files:
+        spk = filename[:2]
+        spk_counts[spk] += 1
+
+    sorted_dict = dict(sorted(spk_counts.items(), key=lambda x : x[1]))
+    print(sorted_dict)
+
+
+    testval_speakers = {"12", "10", "09", "08"}
+    test_val_len = 0
+    for spk in testval_speakers:
+        test_val_len += sorted_dict[spk]
+
+    print(test_val_len)
+    train_speakers = sorted_dict.keys() - testval_speakers
+
+    train_len = 0
+    for spk in train_speakers:
+        train_len += sorted_dict[spk]
+
+    print(train_len)
+
+
+
 
 if __name__ == "__main__":
-    out_dir = "emo-db/EMO-DB-data-new"
+    out_dir = "emo-db/data-speakers"
     in_dir = "emo-db/EMO-DB/wav"
 
+    #fetch_spk_counts(in_dir)
     files = os.listdir(in_dir)
     for filename in files:
         create_npz(filename, out_dir)
