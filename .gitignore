@@ -3,3 +3,7 @@ EMO-DB-data-new/
 data-speakers/
 *.keras
 *.png
+__pycache__/
+data-new/
+wav2vec2-emo-db/
+

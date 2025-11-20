@@ -12,7 +12,7 @@ from tensorflow import keras
 from keras.losses import SparseCategoricalCrossentropy
 from keras.models import Model, load_model
 from keras.layers import Input, Dense, Conv2D, GlobalAveragePooling2D, \
-    Conv1D, GlobalAveragePooling1D,Reshape, Concatenate, Dropout, Lambda, TimeDistributed
+    Conv1D, GlobalAveragePooling1D,Reshape, Concatenate, Dropout, BatchNormalization, Activation
 from keras.callbacks import EarlyStopping, ModelCheckpoint, ReduceLROnPlateau
 
 """g0 = tf.config.list_physical_devices('GPU')[0]
@@ -29,7 +29,7 @@ OUT_DIR = "emo-db"
 NPZ_KEYS = ["LOG_MEL_IMAGE", "MFCC", "MEDC"]
 SPEC_KEYS = {"LOG_MEL_IMAGE", "MFCC", "MEDC"}
 
-NUM_EPOCHS = 200
+NUM_EPOCHS = 400
 BATCH_SIZE = 4
 
 
@@ -72,15 +72,17 @@ class DataGenerator:
     
     def __iter__(self):
         for x, y in self.data:
-            np_data = np.load(x)
+            np_data = np.load(x, allow_pickle=True)
             
-            # logmel, mfcc, medc
-            features = [self.min_max_normalization(np_data[key].astype(np.float32).T) for key in self.keys]
-            features[1] = np.pad(features[1], ((0,0), (0, 128 - features[1].shape[1])), mode="constant")
+            # Load raw audio
+            audio = np_data["AUDIO_DATA"].astype(np.float32)
+            sr = np_data.get("AUDIO_SAMPLE_RATE", 16000)  # fallback if missing
+            
+            # Optional: normalize audio
+            audio = audio / np.max(np.abs(audio))  # keep waveform in [-1, 1]
 
-            arr = np.stack(features, axis=2)  # (T, 128, 3)
-            
-            yield arr, int(y)
+            # Yield 1D waveform; your torch feature extractor expects raw audio
+            yield (audio, sr), int(y)
 
 
 def load_npz(base_dir, emotions=CLASSES):
@@ -132,15 +134,14 @@ def split_by_speakers(data):
     for p, l, s in data:
         if s[7:] in TEST_SPEAKERS:
             label_counts_test[CLASSES[l]] += 1
-            test.append((p,l))
+            test.append(p)
         elif s[7:] in VAL_SPEAKERS:
             label_counts_val[CLASSES[l]] += 1
-            val.append((p,l))
+            val.append(p)
         else:
             label_counts_train[CLASSES[l]] += 1
-            train.append((p,l))
+            train.append(p)
 
-    print(label_counts_train, label_counts_val, label_counts_test)
     return train, val, test
 
 
@@ -197,24 +198,21 @@ def load_data():
 
 def build_nn(n_mels, num_classes=len(CLASSES)):
     inp = Input(shape=(None, 128, 3))
-    
     # 2D branch (time × freq as image)
-    b2d = Conv2D(16, (3,3), padding="same")(inp)
-    b2d = Conv2D(32, (3,3), padding="same")(b2d)
-    b2d = Dropout(0.3)(b2d)
-    b2d = GlobalAveragePooling2D()(b2d)  # -> (batch, 32)
+    x = Conv2D(32, (5,5), padding="same")(inp)
+    x = Conv2D(64, (3,3), padding="same")(x)
+    x = Dropout(0.6)(x)
+    x = Conv2D(128, (3,3), padding="same")(x)
+    x = Conv2D(256, (3,3), padding="same")(x)
 
-    # 1D branch (along time)
-    b1d_in = Reshape((-1, n_mels))(inp)  # (batch, time, n_mels)
-    b1d = Conv1D(16, 3, padding="same")(b1d_in)
-    b1d = Conv1D(32, 3, padding="same")(b1d)
-    b1d = Dropout(0.3)(b1d)
-    b1d = GlobalAveragePooling1D()(b1d)  # -> (batch, 32)
+    x = Dropout(0.6)(x)
+    x = GlobalAveragePooling2D()(x)  # -> (batch, 32)
 
-    # Merge
-    x = Concatenate()([b2d, b1d])        # (batch, 64)
-    x = Dense(256, activation="relu")(x)
-    x = Dense(128, activation="relu")(x)
+    x = Dense(1024, activation="relu")(x)
+    x = Dropout(0.5)(x)
+
+    x = Dense(512, activation="relu")(x)
+    x = Dropout(0.5)(x)
     out = Dense(num_classes, activation="softmax")(x)
 
     model = Model(inputs=inp, outputs=out)
@@ -238,7 +236,7 @@ def fit_model(model, train_ds, train_size, val_ds):
     callbacks = [
         #EarlyStopping(monitor="val_loss", patience=50, restore_best_weights=True),
         ModelCheckpoint(f"{OUT_DIR}/cnn_model_speakers.keras", save_best_only=True, monitor="val_loss"),
-        ReduceLROnPlateau(monitor="val_loss", factor=0.75, patience=3, min_delta=0.005)
+        ReduceLROnPlateau(monitor="val_loss", factor=0.75, patience=10, min_delta=0.005)
     ]
 
     history = model.fit(

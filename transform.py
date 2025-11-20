@@ -37,6 +37,8 @@ speaker_gnd_age = {
 
 def get_audio(wav_path):
     sample_rate, audio = wavfile.read(wav_path)
+    audio_array, sampling_rate = librosa.load(wav_path, sr=None)
+
 
     mel_spec = librosa.feature.melspectrogram(
         y=audio.astype(float),
@@ -64,11 +66,11 @@ def get_audio(wav_path):
     #    log_mel_spec = log_mel_spec[:, :max_len]
     #
 
-    return sample_rate, audio, log_mel_spec, mfcc, delta_log_S
+    return sample_rate, audio, log_mel_spec, mfcc, delta_log_S, audio_array
 
 def create_npz(filename, out_dir):
     out_data = {}
-    sample_rate, audio_segment, log_mel_spec, mfcc, delta_log_s = get_audio(f"emo-db/EMO-DB/wav/{filename}")
+    sample_rate, audio_segment, log_mel_spec, mfcc, delta_log_s, audio_array = get_audio(f"emo-db/EMO-DB/wav/{filename}")
 
     spk = filename[:2]
     gnd = speaker_gnd_age[spk]["gnd"]
@@ -81,6 +83,7 @@ def create_npz(filename, out_dir):
 
     filename = filename.removesuffix('.wav')
     
+    out_data["AUDIO_ARRAY"] = audio_array
     out_data["AUDIO_SAMPLE_RATE"] = sample_rate
     out_data["AUDIO_DATA"] = audio_segment
     out_data["LOG_MEL_IMAGE"] = log_mel_spec
@@ -132,7 +135,7 @@ def fetch_spk_counts(in_dir):
 
 
 if __name__ == "__main__":
-    out_dir = "emo-db/data-speakers"
+    out_dir = "emo-db/data-new"
     in_dir = "emo-db/EMO-DB/wav"
 
     #fetch_spk_counts(in_dir)
